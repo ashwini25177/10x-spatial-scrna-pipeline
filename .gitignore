@@ -1,0 +1,43 @@
+# Never commit large genomics data, references, binaries, runs, or secrets
+data/
+refs/
+software/
+runs/
+results/
+logs/
+tmp/
+
+# Common bioinformatics & 10x large files
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.tar
+*.tar.gz
+*.tar.xz
+*.tgz
+*.btf
+*.tif
+*.tiff
+*.h5
+*.h5ad
+*.cloupe
+*.bam
+*.bam.bai
+*.bam.csi
+*.geojson
+*.mri.tgz
+
+# Local overrides & secrets
+*.local.env
+.env
+.env.*
+*.pem
+*.key
+
+# Python / OS / IDE noise
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,24 @@
+name: spatial10x
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - python-igraph
+  - leidenalg
+  - pip:
+      - setuptools<81
+      - numpy<2.3
+      - pandas<2.3
+      - scipy
+      - h5py
+      - scikit-learn
+      - statsmodels
+      - matplotlib
+      - seaborn
+      - anndata
+      - scanpy
+      - squidpy
+      - harmonypy
+      - jupyterlab
+      - ipykernel

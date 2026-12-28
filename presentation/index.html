@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>10x Spatial + Single-Cell Pipeline — Interactive 3D Presentation</title>
+<style>
+  :root {
+    --bg: #050811;
+    --bg-2: #0b1120;
+    --card: rgba(15, 23, 42, 0.78);
+    --border: rgba(148, 163, 184, 0.18);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #22d3ee;
+    --rose: #fb7185;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --violet: #a78bfa;
+    --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%; width: 100%; overflow: hidden;
+    background: radial-gradient(circle at 18% 20%, rgba(34,211,238,0.12), transparent 40%),
+                radial-gradient(circle at 82% 80%, rgba(251,113,133,0.12), transparent 42%),
+                linear-gradient(145deg, #04070f 0%, #091020 55%, #060a14 100%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    user-select: none;
+  }
+
+  /* Ambient subtle grid */
+  .bg-grid {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0.25;
+    background-image: linear-gradient(rgba(34,211,238,0.08) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(34,211,238,0.08) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(circle at center, black 35%, transparent 88%);
+  }
+
+  /* Top chrome */
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 54px; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px;
+    background: rgba(5, 8, 17, 0.65); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; letter-spacing: 0.02em; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--cyan), var(--rose)); box-shadow: 0 0 12px var(--cyan); }
+  .badge { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(52,211,153,0.4); color: var(--emerald); background: rgba(52,211,153,0.1); font-weight: 600; }
+  .top-actions { display: flex; gap: 8px; align-items: center; }
+  .btn {
+    background: rgba(30,41,59,0.8); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .btn:hover { border-color: var(--cyan); color: #fff; transform: translateY(-1px); }
+  .btn.active { background: rgba(34,211,238,0.18); border-color: var(--cyan); color: var(--cyan); }
+
+  /* 3D Deck Stage */
+  .stage {
+    position: fixed; inset: 54px 0 62px 0;
+    perspective: 1800px; transform-style: preserve-3d;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px 32px;
+  }
+  .slide {
+    position: absolute; width: min(1220px, 95vw); height: min(670px, calc(100vh - 140px));
+    background: var(--card); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 22px;
+    box-shadow: var(--shadow); padding: 34px 42px;
+    display: flex; flex-direction: column; gap: 18px; overflow-y: auto;
+    opacity: 0; pointer-events: none;
+    transform: translate3d(120px, 0, -260px) rotateY(-18deg) scale(0.92);
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s ease;
+  }
+  .slide.prev {
+    transform: translate3d(-120px, 0, -260px) rotateY(18deg) scale(0.92);
+    opacity: 0;
+  }
+  .slide.active {
+    transform: translate3d(0, 0, 0) rotateY(0deg) scale(1);
+    opacity: 1; pointer-events: auto;
+  }
+
+  /* Typography */
+  .kicker { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--cyan); }
+  h1 { font-size: clamp(30px, 3.6vw, 48px); line-height: 1.08; font-weight: 800; letter-spacing: -0.025em; }
+  h2 { font-size: clamp(23px, 2.5vw, 33px); line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+  .grad { background: linear-gradient(90deg, var(--cyan), var(--violet), var(--rose)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .subtitle { font-size: 15px; line-height: 1.55; color: var(--muted); max-width: 68ch; }
+  code, pre { font-family: "JetBrains Mono", "Fira Code", Consolas, monospace; }
+  .mono { font-family: "JetBrains Mono", "Fira Code", Consolas, monospace; }
+
+  /* Layouts */
+  .two-col { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 26px; flex: 1; align-items: center; min-height: 0; }
+  .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .four-col { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .card {
+    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border);
+    border-radius: 16px; padding: 18px;
+    transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    transform-style: preserve-3d;
+  }
+  .tilt-card:hover { border-color: rgba(34,211,238,0.5); box-shadow: 0 18px 36px rgba(0,0,0,0.45); }
+  .card h3 { font-size: 15px; margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+  .card p, .card li { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+  .pill.cyan { color: var(--cyan); background: rgba(34,211,238,0.14); border: 1px solid rgba(34,211,238,0.35); }
+  .pill.rose { color: var(--rose); background: rgba(251,113,133,0.14); border: 1px solid rgba(251,113,133,0.35); }
+  .pill.emerald { color: var(--emerald); background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.35); }
+  .pill.amber { color: var(--amber); background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.35); }
+
+  /* Interactive 3D Tissue Stack */
+  .stack-viewport {
+    position: relative; width: 100%; height: 390px;
+    perspective: 1100px; display: flex; align-items: center; justify-content: center;
+    cursor: grab;
+  }
+  .stack-viewport:active { cursor: grabbing; }
+  .stack-world {
+    position: relative; width: 250px; height: 250px;
+    transform-style: preserve-3d;
+    transition: transform 0.08s linear;
+  }
+  .layer {
+    position: absolute; inset: 0; border-radius: 18px;
+    border: 1.5px solid rgba(255,255,255,0.26);
+    display: flex; flex-direction: column; justify-content: space-between; padding: 14px;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease, box-shadow 0.3s ease;
+  }
+  .layer .lbl { font-size: 11px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
+  .layer .sub { font-size: 10px; color: rgba(255,255,255,0.85); }
+  .layer.l-hne {
+    background: radial-gradient(circle at 38% 42%, rgba(251,113,133,0.68), rgba(190,24,93,0.45) 45%, rgba(15,23,42,0.5) 85%);
+    border-color: rgba(251,113,133,0.75);
+  }
+  .layer.l-cyta {
+    background: repeating-linear-gradient(0deg, rgba(251,191,36,0.16) 0 2px, transparent 2px 20px),
+                repeating-linear-gradient(90deg, rgba(251,191,36,0.16) 0 2px, transparent 2px 20px),
+                rgba(251,191,36,0.12);
+    border-color: rgba(251,191,36,0.75);
+  }
+  .layer.l-bins {
+    background: repeating-linear-gradient(0deg, rgba(34,211,238,0.22) 0 1px, transparent 1px 12px),
+                repeating-linear-gradient(90deg, rgba(34,211,238,0.22) 0 1px, transparent 1px 12px),
+                rgba(34,211,238,0.14);
+    border-color: rgba(34,211,238,0.8);
+  }
+  .layer.l-seg {
+    background:
+      radial-gradient(circle at 28% 35%, rgba(52,211,153,0.75) 0 16px, transparent 18px),
+      radial-gradient(circle at 55% 48%, rgba(34,211,238,0.72) 0 20px, transparent 22px),
+      radial-gradient(circle at 72% 28%, rgba(167,139,250,0.75) 0 14px, transparent 16px),
+      radial-gradient(circle at 40% 72%, rgba(251,113,133,0.72) 0 18px, transparent 20px),
+      radial-gradient(circle at 75% 70%, rgba(52,211,153,0.65) 0 15px, transparent 17px),
+      rgba(52,211,153,0.1);
+    border-color: rgba(52,211,153,0.82);
+  }
+  .layer.l-scrna {
+    background: linear-gradient(135deg, rgba(167,139,250,0.3), rgba(34,211,238,0.2));
+    border-color: rgba(167,139,250,0.88);
+  }
+  .hint { font-size: 11px; color: var(--muted); text-align: center; margin-top: 6px; }
+
+  /* Tabs / Toggle buttons */
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    padding: 7px 14px; border-radius: 10px; font-size: 12px; font-weight: 700;
+    border: 1px solid var(--border); background: rgba(15,23,42,0.8); color: var(--muted); cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .tab.active { color: #041019; background: var(--cyan); border-color: var(--cyan); }
+
+  /* Code box */
+  .codebox {
+    background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(34,211,238,0.25);
+    border-radius: 14px; padding: 16px 18px; font-size: 12.2px; line-height: 1.55;
+    color: #cbd5e1; overflow-x: auto; white-space: pre;
+  }
+  .codebox .hl { color: var(--cyan); font-weight: 700; }
+  .codebox .hl2 { color: var(--emerald); }
+  .codebox .hl3 { color: var(--amber); }
+
+  /* Bars */
+  .bar-row { display: grid; grid-template-columns: 170px 1fr 110px; gap: 12px; align-items: center; margin: 10px 0; font-size: 13px; }
+  .bar-track { height: 14px; background: rgba(148,163,184,0.14); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.7s cubic-bezier(0.22,1,0.36,1); }
+
+  /* 3D Flip Cards (Slide 9) */
+  .flip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; flex: 1; }
+  .flip { perspective: 1000px; cursor: pointer; min-height: 165px; }
+  .flip-inner {
+    position: relative; width: 100%; height: 100%; transform-style: preserve-3d;
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .flip.flipped .flip-inner { transform: rotateY(180deg); }
+  .flip-face {
+    position: absolute; inset: 0; backface-visibility: hidden;
+    border-radius: 15px; padding: 16px; border: 1px solid var(--border);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .flip-front { background: rgba(30,41,59,0.75); }
+  .flip-back { background: linear-gradient(145deg, rgba(6,78,59,0.55), rgba(15,23,42,0.92)); border-color: rgba(52,211,153,0.45); transform: rotateY(180deg); }
+  .flip-face h4 { font-size: 13px; line-height: 1.35; }
+  .flip-face p { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  /* Canvas */
+  canvas.viz { width: 100%; height: 290px; border-radius: 16px; background: rgba(2,6,23,0.75); border: 1px solid var(--border); display: block; }
+
+  /* Bottom Controls */
+  .bottombar {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 62px; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; background: rgba(5,8,17,0.72); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+  }
+  .dots { display: flex; gap: 7px; align-items: center; }
+  .dot {
+    width: 9px; height: 9px; border-radius: 999px; background: rgba(148,163,184,0.35);
+    cursor: pointer; transition: all 0.25s ease;
+  }
+  .dot.active { width: 26px; background: linear-gradient(90deg, var(--cyan), var(--rose)); }
+  .counter { font-size: 12px; color: var(--muted); font-weight: 700; min-width: 70px; }
+
+  /* Notes Drawer */
+  .notes {
+    position: fixed; right: 20px; bottom: 74px; width: min(410px, 90vw); max-height: 260px; overflow-y: auto;
+    background: rgba(10,16,32,0.96); border: 1px solid rgba(34,211,238,0.45);
+    border-radius: 14px; padding: 16px 18px; z-index: 50; box-shadow: var(--shadow);
+    display: none; font-size: 13px; line-height: 1.55; color: #cbd5e1;
+  }
+  .notes.open { display: block; }
+  .notes h5 { color: var(--cyan); margin-bottom: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+
+  /* Overview Grid */
+  .overview {
+    position: fixed; inset: 54px 0 62px 0; z-index: 45;
+    background: rgba(4,7,15,0.96); backdrop-filter: blur(16px);
+    padding: 28px; display: none; overflow-y: auto;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; align-content: start;
+  }
+  .overview.open { display: grid; }
+  .ov-item {
+    border: 1px solid var(--border); border-radius: 14px; padding: 16px; cursor: pointer;
+    background: rgba(15,23,42,0.85); transition: all 0.2s ease;
+  }
+  .ov-item:hover, .ov-item.active { border-color: var(--cyan); transform: translateY(-3px); }
+  .ov-num { font-size: 11px; color: var(--cyan); font-weight: 800; }
+  .ov-title { font-size: 14px; font-weight: 700; margin-top: 6px; }
+
+  /* Checklist / stats */
+  .stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { background: rgba(2,6,23,0.68); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .stat .v { font-size: 22px; font-weight: 800; color: #fff; }
+  .stat .k { font-size: 11px; color: var(--muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+  .table th, .table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .table th { color: var(--cyan); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .range { accent-color: var(--cyan); width: 220px; cursor: pointer; }
+
+  @media (max-width: 900px) {
+    .two-col, .three-col, .four-col, .flip-grid, .stat-row { grid-template-columns: 1fr; }
+    .slide { padding: 22px; }
+    .bar-row { grid-template-columns: 120px 1fr 80px; }
+  }
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-dot"></span>
+    <span>10x Spatial + Single-Cell Pipeline</span>
+    <span class="badge">Phase 1 Complete ✓</span>
+  </div>
+  <div class="top-actions">
+    <button class="btn" id="btnOverview" title="Overview Grid (O)">▦ Slides</button>
+    <button class="btn" id="btnNotes" title="Speaker Notes (N)">? Why?</button>
+    <button class="btn" id="btnFull" title="Fullscreen (F)">⛶ Fullscreen</button>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+
+  <!-- SLIDE 1: TITLE -->
+  <section class="slide active" data-title="Overview" data-note="We built a reproducible, disk-safe, config-driven pipeline on Linux server 'cells' to process raw 10x Genomics Human Heart Visium HD FASTQs with Space Ranger 4.1.0, preparing the exact same GRCh38-2024-A reference for Phase 2 Cell Ranger single-cell integration.">
+    <div class="two-col">
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <span class="kicker">Interactive 3D Technical Deck • @ashwini25177</span>
+        <h1>Human Heart <span class="grad">Spatial + Single-Cell</span> Pipeline</h1>
+        <p class="subtitle">
+          A reusable, server-ready, disk-safe workflow from <strong>raw FASTQ reads</strong> to
+          <strong>count matrices, cell segmentation, QC reports &amp; Loupe files</strong> — built for
+          <strong>Space Ranger 4.1.0</strong> &amp; <strong>Cell Ranger 11.0.0</strong> on shared <code>GRCh38-2024-A</code>.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">
+          <span class="pill cyan">Visium HD 6.5 mm</span>
+          <span class="pill emerald">GRCh38-2024-A</span>
+          <span class="pill rose">Human Heart (CC BY 4.0)</span>
+          <span class="pill amber">Config-Driven (.env)</span>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px;">
+          <button class="btn active" onclick="go(1)">Start Walkthrough →</button>
+          <button class="btn" onclick="go(5)">Explore 3D Layers</button>
+        </div>
+      </div>
+      <div>
+        <div class="stack-viewport" id="heroStack">
+          <div class="stack-world" id="heroWorld">
+            <div class="layer l-hne" style="transform:translateZ(-88px)"><span class="lbl">1. H&amp;E Histology</span><span class="sub">tissue_image.btf • 5.81 GB</span></div>
+            <div class="layer l-cyta" style="transform:translateZ(-44px)"><span class="lbl">2. CytAssist Grid</span><span class="sub">Slide H1-ZX2RP3Y • A1</span></div>
+            <div class="layer l-bins" style="transform:translateZ(0px)"><span class="lbl">3. Spatial Bins</span><span class="sub">2 µm • 8 µm • 16 µm</span></div>
+            <div class="layer l-seg" style="transform:translateZ(44px)"><span class="lbl">4. Segmented Cells</span><span class="sub">GeoJSON + Azimuth Types</span></div>
+            <div class="layer l-scrna" style="transform:translateZ(88px)"><span class="lbl">5. scRNA-seq Atlas</span><span class="sub">Cell Ranger 11 • Phase 2</span></div>
+          </div>
+        </div>
+        <div class="hint">🖱️ Drag to rotate in 3D • Use ← / → arrow keys to navigate</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: WHY BOTH -->
+  <section class="slide" data-title="Why Spatial + scRNA-seq?" data-note="Dissociated single-cell RNA-seq gives crisp cell identities but destroys tissue architecture. Spatial Visium HD keeps coordinates on H&E histology. Running both from raw FASTQs with the exact same GRCh38-2024-A reference guarantees 1-to-1 gene symbols for Scanpy/Squidpy integration.">
+    <span class="kicker">01 • Scientific Motivation</span>
+    <h2>Why Combine <span class="grad">Single-Cell + Spatial</span> (From Raw FASTQs)?</h2>
+    <div class="tabs" id="modalityTabs">
+      <button class="tab" data-mode="scrna">scRNA-seq Only (WHO)</button>
+      <button class="tab" data-mode="spatial">Spatial Only (WHERE)</button>
+      <button class="tab active" data-mode="both">Integrated Atlas (WHO + WHERE)</button>
+    </div>
+    <div class="two-col" style="align-items:stretch;">
+      <div>
+        <canvas class="viz" id="modalityCanvas" width="560" height="290"></canvas>
+        <div class="hint" id="modalityCaption">Integrated view: cardiac cell types mapped to exact tissue neighborhoods.</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card tilt-card">
+          <h3><span class="pill cyan">WHO</span> Cell Ranger (scRNA-seq)</h3>
+          <p>Identifies cardiomyocytes, fibroblasts, endothelial &amp; immune cells cleanly — but dissociating the heart loses exact coordinates.</p>
+        </div>
+        <div class="card tilt-card">
+          <h3><span class="pill rose">WHERE</span> Space Ranger (Visium HD)</h3>
+          <p>Preserves the intact 5 µm FFPE heart section on H&amp;E so you see where genes fire (myocardium, vessels, epicardium, niches).</p>
+        </div>
+        <div class="card tilt-card">
+          <h3><span class="pill emerald">WHY RAW FASTQs?</span></h3>
+          <p>Full QC visibility, zero gene-build mismatch (shared <code>GRCh38-2024-A</code>), and exact skills needed for new lab sequencing runs.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 3: LAPTOP VS SERVER -->
+  <section class="slide" data-title="Laptop vs Server" data-note="Always inspect hardware before downloading multi-GB genomics data. Our Windows laptop has 2 cores, 9.9 GB RAM, and 4.8 GB free on C: — STAR alignment would immediately OOM. Server 'cells' has 40 AVX2 cores and 187 GB RAM, with tight /data3 disk space (why sequential cleanup matters!).">
+    <span class="kicker">02 • Compute Readiness</span>
+    <h2>Laptop vs. Lab Server (<span class="mono" style="color:var(--cyan);">ashwini@cells</span>)</h2>
+    <p class="subtitle">We checked specs <strong>before</strong> downloading a single gigabyte — preventing out-of-memory crashes and disk exhaustion.</p>
+    <div class="card" style="padding:22px 26px;">
+      <div class="bar-row"><strong>CPU Cores</strong><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,var(--cyan),var(--emerald));"></div></div><span><strong>40 cores</strong> (AVX2)</span></div>
+      <div class="bar-row"><span style="color:var(--muted);">Laptop CPU</span><div class="bar-track"><div class="bar-fill" style="width:5%;background:var(--rose);"></div></div><span style="color:var(--rose);">2 cores</span></div>
+      <div class="bar-row" style="margin-top:18px;"><strong>Server RAM</strong><div class="bar-track"><div class="bar-fill" style="width:100%;background:linear-gradient(90deg,var(--cyan),var(--violet));"></div></div><span><strong>187 GB</strong> (170 free)</span></div>
+      <div class="bar-row"><span style="color:var(--muted);">Laptop RAM</span><div class="bar-track"><div class="bar-fill" style="width:5.3%;background:var(--rose);"></div></div><span style="color:var(--rose);">9.9 GB (2 free)</span></div>
+      <div class="bar-row" style="margin-top:18px;"><strong>Server Disk (/data3)</strong><div class="bar-track"><div class="bar-fill" style="width:74%;background:linear-gradient(90deg,var(--amber),var(--emerald));"></div></div><span><strong>141 GB free</strong></span></div>
+      <div class="bar-row"><span style="color:var(--muted);">Laptop C: Drive</span><div class="bar-track"><div class="bar-fill" style="width:2.5%;background:var(--rose);"></div></div><span style="color:var(--rose);">4.8 GB free</span></div>
+    </div>
+    <div class="three-col">
+      <div class="card tilt-card"><h3><span class="pill emerald">10x Min Spec</span></h3><p>8+ cores (AVX2), <strong>64 GB RAM</strong> min, 64-bit Linux.</p></div>
+      <div class="card tilt-card"><h3><span class="pill amber">OS Catch</span></h3><p><code>cells</code> runs <strong>Ubuntu 16.04</strong> (<code>GLIBC 2.23</code>) — handled cleanly with <code>TENX_IGNORE_DEPRECATED_OS=1</code>.</p></div>
+      <div class="card tilt-card"><h3><span class="pill cyan">Compute Chosen</span></h3><p><code>--localcores=16 --localmem=96</code> — fast while leaving headroom for labmates.</p></div>
+    </div>
+  </section>
+
+  <!-- SLIDE 4: REUSABLE ARCHITECTURE -->
+  <section class="slide" data-title="Reusable Architecture" data-note="Every script is decoupled from dataset names. To process Human Brain, Lung, or a brand-new sample, copy one .env file, update paths/URLs/slide ID, and run the exact same scripts — zero code editing needed.">
+    <span class="kicker">03 • Engineering Design</span>
+    <h2>One Pipeline, <span class="grad">Any Organ</span> — Just Swap the <code>.env</code></h2>
+    <div class="tabs" id="organTabs">
+      <button class="tab active" data-organ="heart">♥ Human Heart (Done)</button>
+      <button class="tab" data-organ="brain">🧠 Human Brain (Example)</button>
+      <button class="tab" data-organ="lung">🫁 Any New Organ</button>
+    </div>
+    <div class="two-col" style="align-items:stretch;">
+      <pre class="codebox" id="envPreview"></pre>
+      <div style="display:flex;flex-direction:column;gap:9px;justify-content:center;">
+        <div class="card" style="padding:12px 15px;"><h3><span class="pill cyan">00</span> <code>00_check_server.sh</code></h3><p>OS, CPU/AVX2, RAM, disk &amp; installed tools check.</p></div>
+        <div class="card" style="padding:12px 15px;"><h3><span class="pill cyan">01</span> <code>01_setup_workspace.sh</code> + <code>01b_create_conda_env.sh</code></h3><p>Creates folders + fast <code>spatial10x</code> env.</p></div>
+        <div class="card" style="padding:12px 15px;"><h3><span class="pill amber">02</span> <code>02_download_data.sh</code></h3><p>Downloads, verifies <code>md5sum</code>, extracts &amp; deletes <code>.tar</code>.</p></div>
+        <div class="card" style="padding:12px 15px;"><h3><span class="pill rose">03</span> <code>04_run_spaceranger.sh</code> / <code>02_run_cellranger.sh</code></h3><p>Runs alignment with full metadata logging.</p></div>
+        <div class="card" style="padding:12px 15px;"><h3><span class="pill emerald">04</span> <code>03_archive_cleanup.sh</code></h3><p>Verifies outputs, instant <code>mv</code> archive, dry-run safe cleanup.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 5: REFERENCE & PROBE SET CATCH -->
+  <section class="slide" data-title="Reference & Probe Match" data-note="We downloaded GRCh38-2024-A only once and verified its md5sum. A critical head -n 5 check revealed the dataset probe CSV targeted 2020-A — switching to Space Ranger 4.1.0's bundled v2.1.0_GRCh38-2024-A probe set prevented a reference mismatch and kept both pipelines on the exact same build.">
+    <span class="kicker">04 • Critical QC Catch</span>
+    <h2>Shared Reference &amp; The <span class="grad">Probe Set Version Catch</span></h2>
+    <div class="two-col">
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="card tilt-card">
+          <h3><span class="pill emerald">SHARED ONCE</span> <code>refdata-gex-GRCh38-2024-A</code></h3>
+          <p><strong>11 GB</strong> compressed • <code>md5: a7b5b7ceefe10e435719edc1a8b8b2fa</code></p>
+          <p style="margin-top:6px;">Already includes FASTA, filtered GTF, and pre-built <strong>STAR index</strong> — zero <code>mkref</code> step needed. Reused by both <strong>Space Ranger</strong> &amp; <strong>Cell Ranger</strong>.</p>
+        </div>
+        <div class="card tilt-card" style="border-color:rgba(251,191,36,0.5);">
+          <h3><span class="pill amber">CAUGHT BEFORE RUN</span> Probe Set Mismatch!</h3>
+          <p>Dataset's CSV header showed <code>#reference_version=2020-A</code>, which mismatches our <code>GRCh38-2024-A</code> transcriptome.</p>
+          <p style="margin-top:6px;color:var(--emerald);"><strong>Fix (0 extra download):</strong> Used Space Ranger 4.1.0's bundled <code>Visium_Human_Transcriptome_Probe_Set_v2.1.0_GRCh38-2024-A.csv</code>.</p>
+        </div>
+      </div>
+      <pre class="codebox"><span class="hl3"># Dataset published CSV (head -n 5):</span>
+#probe_set_file_format=2.0
+#panel_name=Visium Human Transcriptome Probe Set v2.0
+#reference_genome=GRCh38
+<span style="color:var(--rose);font-weight:700;">#reference_version=2020-A   &lt;-- MISMATCH!</span>
+
+<span class="hl2"># Bundled inside spaceranger-4.1.0/ (0 bytes extra!):</span>
+Visium_Human_Transcriptome_Probe_Set_
+  <span class="hl2">v2.1.0_GRCh38-2024-A.csv  &lt;-- EXACT MATCH ✓</span>
+
+<span class="hl"># Result:</span>
+Same probe chemistry (v2) + Same build (2024-A)
+across BOTH Space Ranger &amp; Cell Ranger!</pre>
+    </div>
+  </section>
+
+  <!-- SLIDE 6: INSIDE SPACE RANGER 3D EXPLODED -->
+  <section class="slide" data-title="Inside Space Ranger" data-note="Drag the Explode slider to separate the 5 internal layers of Space Ranger 4.1.0 for Visium HD, and click any layer card to inspect what biological/computational step runs inside it.">
+    <span class="kicker">05 • Deep Dive</span>
+    <h2>Inside <span class="grad">Space Ranger 4.1.0</span> (Interactive 3D Exploded View)</h2>
+    <div style="display:flex;align-items:center;gap:14px;">
+      <span style="font-size:12px;color:var(--muted);font-weight:700;">Explode 3D Layers:</span>
+      <input type="range" id="explodeRange" class="range" min="18" max="95" value="58" />
+      <span id="explodeVal" class="mono" style="font-size:12px;color:var(--cyan);">58px</span>
+    </div>
+    <div class="two-col">
+      <div>
+        <div class="stack-viewport" id="deepStack" style="height:330px;">
+          <div class="stack-world" id="deepWorld" style="width:225px;height:225px;">
+            <div class="layer l-hne" data-step="0"><span class="lbl">1. FASTQ Parsing</span><span class="sub">I1/I2 + R1 (BC+UMI) + R2</span></div>
+            <div class="layer l-cyta" data-step="1"><span class="lbl">2. Probe Alignment</span><span class="sub">GRCh38-2024-A + v2.1.0</span></div>
+            <div class="layer l-bins" data-step="2"><span class="lbl">3. Image Registration</span><span class="sub">CytAssist ↔ H&amp;E ↔ Grid</span></div>
+            <div class="layer l-seg" data-step="3"><span class="lbl">4. Binning (2/8/16 µm)</span><span class="sub">Feature-Barcode Matrices</span></div>
+            <div class="layer l-scrna" data-step="4"><span class="lbl">5. Cell Seg + Azimuth</span><span class="sub">Polygons + Cell Types + QC</span></div>
+          </div>
+        </div>
+        <div class="hint">Drag to rotate • Click a step on the right to inspect</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;" id="stageCards">
+        <div class="card tilt-card" style="padding:11px 14px;cursor:pointer;" data-stage="0"><h3><span class="pill rose">1</span> Read Parsing &amp; UMI Dedup</h3><p>Extracts 2 µm slide barcode + UMI from <code>R1</code>, removes PCR duplicates.</p></div>
+        <div class="card tilt-card" style="padding:11px 14px;cursor:pointer;" data-stage="1"><h3><span class="pill amber">2</span> Probe / Gene Mapping</h3><p>Aligns <code>R2</code> reads against <code>GRCh38-2024-A</code> + probe set CSV.</p></div>
+        <div class="card tilt-card" style="padding:11px 14px;cursor:pointer;" data-stage="2"><h3><span class="pill cyan">3</span> Image Registration</h3><p>Aligns <code>image.tif</code> ↔ <code>tissue_image.btf</code> ↔ slide <code>H1-ZX2RP3Y / A1</code>.</p></div>
+        <div class="card tilt-card" style="padding:11px 14px;cursor:pointer;" data-stage="3"><h3><span class="pill emerald">4</span> Multi-Scale Binning</h3><p>Groups 2 µm squares into <strong>8 µm</strong> (single-cell scale) &amp; <strong>16 µm</strong> bins.</p></div>
+        <div class="card tilt-card" style="padding:11px 14px;cursor:pointer;" data-stage="4"><h3><span class="pill cyan">5</span> Segmentation, Azimuth &amp; Reports</h3><p>Traces nuclei/cells on H&amp;E → <code>.geojson</code>, cell types, <code>.cloupe</code>, HTML QC.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 7: FIRST RUN RESULTS -->
+  <section class="slide" data-title="Phase 1 Completed" data-note="Every single input checksum matched before running. Space Ranger finished cleanly with 'Pipestance completed successfully!' — generating 2/8/16 µm bins, nuclei/cell segmentations, Azimuth annotations, and both Loupe Browser files in just 11 GB.">
+    <span class="kicker">06 • Verified Phase 1 Run</span>
+    <h2><code>Visium_HD_6p5mm_Human_Heart</code> — <span style="color:var(--emerald);">Completed ✓</span></h2>
+    <div class="stat-row">
+      <div class="stat"><div class="v" style="color:var(--cyan);">199 M</div><div class="k">NovaSeq X Reads</div></div>
+      <div class="stat"><div class="v" style="color:var(--rose);">H1-ZX2RP3Y</div><div class="k">Slide (Area A1)</div></div>
+      <div class="stat"><div class="v" style="color:var(--emerald);">11 GB</div><div class="k">Final outs/ Size</div></div>
+      <div class="stat"><div class="v" style="color:var(--amber);">4 / 4 ✓</div><div class="k">MD5 Verified</div></div>
+    </div>
+    <div class="two-col" style="align-items:stretch;">
+      <div class="card">
+        <h3>Key Generated Outputs (<code>outs/</code>)</h3>
+        <table class="table">
+          <thead><tr><th>Path</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>web_summary.html</code></td><td>Full QC metrics, alignment &amp; plots</td></tr>
+            <tr><td><code>metrics_summary.csv</code></td><td>Tabular QC summary</td></tr>
+            <tr><td><code>spatial/</code></td><td>Fiducials, tissue detection, hires/lowres</td></tr>
+            <tr><td><code>binned_outputs/square_008um/</code></td><td>8 µm <code>.h5</code> matrix + <code>cloupe.cloupe</code></td></tr>
+            <tr><td><code>segmented_outputs/</code></td><td><code>filtered_feature_cell_matrix.h5</code> + <code>.geojson</code></td></tr>
+            <tr><td><code>.../cell_types/Azimuth/</code></td><td>Automated cell-type labels CSV</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Verified Input Checksums (CC BY 4.0)</h3>
+        <table class="table">
+          <thead><tr><th>File</th><th>Size</th><th>MD5</th></tr></thead>
+          <tbody>
+            <tr><td><code>image.tif</code></td><td>27.2 MB</td><td><code>8abbb9b4…8829b4</code></td></tr>
+            <tr><td><code>tissue_image.btf</code></td><td>5.81 GB</td><td><code>239d2d3a…eae21d</code></td></tr>
+            <tr><td><code>fastqs.tar</code></td><td>14.1 GB</td><td><code>2be9395b…6b383</code></td></tr>
+            <tr><td><code>probe_set.csv</code></td><td>6.13 MB</td><td><code>a74f1583…c090194</code></td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:10px;color:var(--emerald);font-weight:700;">Log tail: <code>Pipestance completed successfully!</code></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: SMART DISK MANAGEMENT -->
+  <section class="slide" data-title="Disk Strategy" data-note="Because /data3 is shared (99% used, ~141 GB free before Phase 1), we deleted tarballs immediately after md5 verification, set CREATE_BAM=false, archived outs/ via instant mv, and deleted raw FASTQs + internal 3.6 GB temp folder — freeing ~23.5 GB for Phase 2.">
+    <span class="kicker">07 • Storage Discipline</span>
+    <h2>Keeping Shared <code>/data3</code> Lean: <span class="grad">~23.5 GB Reclaimed</span></h2>
+    <div class="tabs" id="diskTabs">
+      <button class="tab active" data-disk="before">Before Cleanup (105 GB Free)</button>
+      <button class="tab" data-disk="after">After Cleanup (~128 GB Free ✓)</button>
+    </div>
+    <div class="card" style="padding:24px;">
+      <div class="bar-row"><strong>Raw FASTQs</strong><div class="bar-track"><div class="bar-fill" id="barFastq" style="width:70%;background:var(--rose);"></div></div><span id="lblFastq">14.0 GB</span></div>
+      <div class="bar-row"><strong>Raw H&amp;E + CytAssist</strong><div class="bar-track"><div class="bar-fill" id="barImg" style="width:29%;background:var(--amber);"></div></div><span id="lblImg">5.84 GB</span></div>
+      <div class="bar-row"><strong>Internal Temp (<code>CS/</code>)</strong><div class="bar-track"><div class="bar-fill" id="barTemp" style="width:18%;background:var(--violet);"></div></div><span id="lblTemp">3.60 GB</span></div>
+      <div class="bar-row"><strong>Kept <code>outs/</code> + Logs</strong><div class="bar-track"><div class="bar-fill" style="width:55%;background:var(--emerald);"></div></div><span>11.0 GB (kept)</span></div>
+      <div class="bar-row" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);"><strong>Free Space on <code>/data3</code></strong><div class="bar-track"><div class="bar-fill" id="barFree" style="width:74%;background:linear-gradient(90deg,var(--cyan),var(--emerald));"></div></div><span id="lblFree" style="color:var(--cyan);font-weight:800;">105 GB</span></div>
+    </div>
+    <p class="subtitle">We also set <code>CREATE_BAM="false"</code> (skips multi-GB BAM output while keeping all counts, spatial images, segmentation, QC &amp; Loupe files) and skipped downloading 10x's <code>7.6 GB</code> pre-built <code>.cloupe</code> files.</p>
+  </section>
+
+  <!-- SLIDE 9: TROUBLESHOOTING FLIP CARDS -->
+  <section class="slide" data-title="Troubleshooting Wins" data-note="Real production issues solved on Ubuntu 16.04 (GLIBC 2.23) — click any card to flip it in 3D and see the exact fix now baked into our reusable GitHub scripts.">
+    <span class="kicker">08 • Real-World Lessons Learned</span>
+    <h2>Click Any Card to <span class="grad">Flip in 3D</span> &amp; See the Fix</h2>
+    <div class="flip-grid">
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill rose">Problem 1</span><h4>Conda hung for 1–2 hrs on <code>Solving environment:</code></h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p>Old Miniconda 23.1 classic solver mixed 3 channels. Use <code>-c conda-forge --override-channels python=3.10 pip</code> (~15 sec!), then <code>pip</code>.</p></div>
+        </div>
+      </div>
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill rose">Problem 2</span><h4><code>pandas 2.3.3</code> failed with <code>gcc 5.5.0</code> error</h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p>No <code>manylinux_2_17</code> wheel for <code>pandas 2.3+</code> on <code>GLIBC 2.23</code>. Pin <code>"pandas&lt;2.3"</code> + <code>--prefer-binary</code>.</p></div>
+        </div>
+      </div>
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill rose">Problem 3</span><h4><code>leidenalg</code> missing <code>igraph/igraph.h</code></h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p>Install precompiled <code>python-igraph leidenalg</code> from <code>conda-forge --override-channels</code> — zero C++ compilation!</p></div>
+        </div>
+      </div>
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill rose">Problem 4</span><h4><code>No module named 'pkg_resources'</code></h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p><code>setuptools 83</code> removed <code>pkg_resources</code> needed by <code>xarray-schema</code> (<code>squidpy</code>). Pin <code>"setuptools&lt;81"</code>.</p></div>
+        </div>
+      </div>
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill amber">Problem 5</span><h4>Probe Set <code>2020-A</code> vs Ref <code>2024-A</code></h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p>Always run <code>head -n 5 probe_set.csv</code>. Switched to Space Ranger's bundled <code>v2.1.0_GRCh38-2024-A.csv</code>.</p></div>
+        </div>
+      </div>
+      <div class="flip" onclick="this.classList.toggle('flipped')">
+        <div class="flip-inner">
+          <div class="flip-face flip-front"><span class="pill amber">Problem 6</span><h4><code>Ubuntu 16.04 unsupported</code> error</h4><p>Click to reveal fix ↻</p></div>
+          <div class="flip-face flip-back"><span class="pill emerald">Fix Built In</span><p>Export official flag <code>TENX_IGNORE_DEPRECATED_OS=1</code> in config. Both Cell Ranger 11 &amp; Space Ranger 4.1 run natively!</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE 10: ROADMAP & GITHUB -->
+  <section class="slide" data-title="Roadmap & GitHub" data-note="Phase 1 is complete and archived in GitHub under ashwini25177 without any expiring signed URLs or large data files. Next up: inspect web_summary.html & .cloupe in Loupe Browser, run Phase 2 Cell Ranger on Human Heart scRNA-seq, then integrate both in Scanpy + Squidpy.">
+    <span class="kicker">09 • What's Next &amp; Permanent Record</span>
+    <h2>Roadmap &amp; <span class="grad">GitHub Repository</span></h2>
+    <div class="three-col">
+      <div class="card tilt-card" style="border-color:rgba(52,211,153,0.6);">
+        <h3><span class="pill emerald">Phase 1 • DONE ✓</span></h3>
+        <p style="color:#fff;font-weight:700;margin:6px 0;">Human Heart Visium HD</p>
+        <p>Space Ranger 4.1.0 + <code>GRCh38-2024-A</code> + <code>v2.1.0</code> probes → <code>outs/</code> verified, raw data cleaned.</p>
+      </div>
+      <div class="card tilt-card" style="border-color:rgba(34,211,238,0.5);">
+        <h3><span class="pill cyan">Phase 2 • NEXT</span></h3>
+        <p style="color:#fff;font-weight:700;margin:6px 0;">Human Heart scRNA-seq</p>
+        <p>Cell Ranger 11.0.0 on open Human Heart Atlas (<code>ERP123138</code>) with the <strong>exact same</strong> <code>GRCh38-2024-A</code>.</p>
+      </div>
+      <div class="card tilt-card" style="border-color:rgba(167,139,250,0.5);">
+        <h3><span class="pill rose">Phase 3 • INTEGRATE</span></h3>
+        <p style="color:#fff;font-weight:700;margin:6px 0;">Scanpy + Squidpy Atlas</p>
+        <p>Label transfer, deconvolution, spatial neighborhoods &amp; Loupe Browser inspection on cardiac tissue.</p>
+      </div>
+    </div>
+    <pre class="codebox" style="margin-top:8px;"><span class="hl">GitHub Repository (Permanent Scripts, Links &amp; Checksums — Zero Large Files):</span>
+  https://github.com/ashwini25177/10x-spatial-scrna-pipeline
+
+<span class="hl2">Included:</span> README.md • SOFTWARE_AND_DATA_LINKS.md • environment.yml • .gitignore
+          config/{spaceranger,cellranger}_heart.env • scripts/00..04_*.sh • presentation/index.html</pre>
+    <p class="subtitle">🔒 <strong>Hygiene check:</strong> Zero expiring <code>?Expires=...&amp;Signature=...</code> URLs, zero raw FASTQs, zero <code>.h5</code> / <code>.cloupe</code> / reference binaries are stored in Git.</p>
+  </section>
+
+</main>
+
+<div class="overview" id="overview"></div>
+
+<div class="notes" id="notesDrawer">
+  <h5>Why This Step Matters</h5>
+  <p id="notesText"></p>
+</div>
+
+<footer class="bottombar">
+  <span class="counter" id="counter">1 / 10</span>
+  <div class="dots" id="dots"></div>
+  <div style="display:flex;gap:8px;">
+    <button class="btn" id="btnPrev">← Prev</button>
+    <button class="btn active" id="btnNext">Next →</button>
+  </div>
+</footer>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dotsEl = document.getElementById('dots');
+  const counterEl = document.getElementById('counter');
+  const notesDrawer = document.getElementById('notesDrawer');
+  const notesText = document.getElementById('notesText');
+  const overviewEl = document.getElementById('overview');
+  let cur = 0;
+
+  // Build dots & overview
+  slides.forEach((s, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i === 0 ? ' active' : '');
+    d.title = s.dataset.title || `Slide ${i+1}`;
+    d.onclick = () => go(i);
+    dotsEl.appendChild(d);
+
+    const o = document.createElement('div');
+    o.className = 'ov-item' + (i === 0 ? ' active' : '');
+    o.innerHTML = `<div class="ov-num">SLIDE ${String(i+1).padStart(2,'0')}</div><div class="ov-title">${s.dataset.title}</div>`;
+    o.onclick = () => { go(i); toggleOverview(false); };
+    overviewEl.appendChild(o);
+  });
+
+  function go(idx) {
+    cur = Math.max(0, Math.min(slides.length - 1, idx));
+    slides.forEach((s, i) => {
+      s.classList.remove('active', 'prev');
+      if (i === cur) s.classList.add('active');
+      else if (i < cur) s.classList.add('prev');
+    });
+    Array.from(dotsEl.children).forEach((d, i) => d.classList.toggle('active', i === cur));
+    Array.from(overviewEl.children).forEach((o, i) => o.classList.toggle('active', i === cur));
+    counterEl.textContent = `${cur + 1} / ${slides.length}`;
+    notesText.textContent = slides[cur].dataset.note || '';
+  }
+  go(0);
+
+  document.getElementById('btnPrev').onclick = () => go(cur - 1);
+  document.getElementById('btnNext').onclick = () => go(cur + 1);
+  document.getElementById('btnNotes').onclick = () => {
+    notesDrawer.classList.toggle('open');
+    document.getElementById('btnNotes').classList.toggle('active');
+  };
+  function toggleOverview(force) {
+    const open = force !== undefined ? force : !overviewEl.classList.contains('open');
+    overviewEl.classList.toggle('open', open);
+    document.getElementById('btnOverview').classList.toggle('active', open);
+  }
+  document.getElementById('btnOverview').onclick = () => toggleOverview();
+  document.getElementById('btnFull').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  };
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(cur + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur - 1); }
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(slides.length - 1);
+    else if (e.key.toLowerCase() === 'n') document.getElementById('btnNotes').click();
+    else if (e.key.toLowerCase() === 'o') toggleOverview();
+    else if (e.key.toLowerCase() === 'f') document.getElementById('btnFull').click();
+    else if (e.key === 'Escape') { toggleOverview(false); notesDrawer.classList.remove('open'); }
+  });
+
+  // 3D Orbit helper for tissue stacks
+  function bindOrbit(viewportId, worldId, autoSpin) {
+    const vp = document.getElementById(viewportId);
+    const wd = document.getElementById(worldId);
+    let rx = 56, rz = -34, dragging = false, lx = 0, ly = 0;
+    const render = () => { wd.style.transform = `rotateX(${rx}deg) rotateZ(${rz}deg)`; };
+    render();
+    vp.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; vp.setPointerCapture(e.pointerId); });
+    vp.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      rz += (e.clientX - lx) * 0.45;
+      rx = Math.max(15, Math.min(82, rx - (e.clientY - ly) * 0.35));
+      lx = e.clientX; ly = e.clientY; render();
+    });
+    vp.addEventListener('pointerup', () => { dragging = false; });
+    if (autoSpin) {
+      setInterval(() => { if (!dragging && cur === 0) { rz += 0.25; render(); } }, 30);
+    }
+  }
+  bindOrbit('heroStack', 'heroWorld', true);
+  bindOrbit('deepStack', 'deepWorld', false);
+
+  // Slide 6: Explode slider + stage highlight
+  const explodeRange = document.getElementById('explodeRange');
+  const explodeVal = document.getElementById('explodeVal');
+  const deepLayers = Array.from(document.querySelectorAll('#deepWorld .layer'));
+  function updateExplode() {
+    const gap = Number(explodeRange.value);
+    explodeVal.textContent = `${gap}px`;
+    deepLayers.forEach((el, i) => {
+      el.style.transform = `translateZ(${(i - 2) * gap}px)`;
+    });
+  }
+  explodeRange.addEventListener('input', updateExplode);
+  updateExplode();
+
+  document.querySelectorAll('#stageCards [data-stage]').forEach(card => {
+    card.addEventListener('click', () => {
+      const idx = Number(card.dataset.stage);
+      deepLayers.forEach((el, i) => {
+        el.style.opacity = i === idx ? '1' : '0.28';
+        el.style.boxShadow = i === idx ? '0 0 36px rgba(34,211,238,0.65)' : '0 8px 20px rgba(0,0,0,0.3)';
+      });
+      document.querySelectorAll('#stageCards [data-stage]').forEach((c, i) => {
+        c.style.borderColor = i === idx ? 'var(--cyan)' : 'var(--border)';
+      });
+    });
+  });
+
+  // Slide 3D Tilt Cards
+  document.querySelectorAll('.tilt-card').forEach(card => {
+    card.addEventListener('mousemove', e => {
+      const r = card.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5;
+      const y = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = `perspective(700px) rotateY(${x * 9}deg) rotateX(${-y * 9}deg) translateY(-2px)`;
+    });
+    card.addEventListener('mouseleave', () => { card.style.transform = ''; });
+  });
+
+  // Slide 2: Interactive Modality Canvas
+  const canvas = document.getElementById('modalityCanvas');
+  const ctx = canvas.getContext('2d');
+  const caption = document.getElementById('modalityCaption');
+  const cells = [];
+  const palette = ['#fb7185', '#22d3ee', '#34d399', '#fbbf24', '#a78bfa'];
+  for (let i = 0; i < 65; i++) {
+    const a = (i / 65) * Math.PI * 2;
+    const grp = i % 5;
+    const rad = 35 + (grp * 18) + (Math.sin(i * 7) * 14);
+    cells.push({
+      sx: 280 + Math.cos(a) * rad * 1.45,
+      sy: 145 + Math.sin(a) * rad * 0.9,
+      ux: 85 + grp * 95 + (Math.sin(i * 11) * 28),
+      uy: 145 + Math.cos(i * 13) * 65,
+      t: grp, c: palette[grp], r: 5 + (i % 3)
+    });
+  }
+  function drawModality(mode) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (mode !== 'scrna') {
+      ctx.strokeStyle = 'rgba(251,113,133,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(280, 145, 190, 112, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(251,113,133,0.06)'; ctx.fill();
+    }
+    if (mode === 'both') {
+      ctx.strokeStyle = 'rgba(34,211,238,0.16)'; ctx.lineWidth = 1;
+      for (let i = 0; i < cells.length; i++) {
+        for (let j = i + 1; j < cells.length; j++) {
+          const dx = cells[i].sx - cells[j].sx, dy = cells[i].sy - cells[j].sy;
+          if (dx*dx + dy*dy < 1600) {
+            ctx.beginPath(); ctx.moveTo(cells[i].sx, cells[i].sy); ctx.lineTo(cells[j].sx, cells[j].sy); ctx.stroke();
+          }
+        }
+      }
+    }
+    cells.forEach(p => {
+      const x = mode === 'scrna' ? p.ux : p.sx;
+      const y = mode === 'scrna' ? p.uy : p.sy;
+      ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = mode === 'spatial' ? 'rgba(148,163,184,0.68)' : p.c;
+      ctx.fill();
+    });
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 12px sans-serif';
+    if (mode === 'scrna') {
+      ctx.fillText('Clusters known (WHO), tissue layout lost!', 16, 26);
+      caption.textContent = 'scRNA-seq only: crisp cell-type clusters — zero (x, y) location.';
+    } else if (mode === 'spatial') {
+      ctx.fillText('Tissue coordinates preserved (WHERE), cell types mixed', 16, 26);
+      caption.textContent = 'Spatial only: intact tissue geometry — cell labels need scRNA-seq reference.';
+    } else {
+      ctx.fillText('WHO + WHERE + Cell–Cell Neighborhoods!', 16, 26);
+      caption.textContent = 'Integrated atlas: every cardiac cell type mapped to exact spatial neighborhoods.';
+    }
+  }
+  drawModality('both');
+  document.querySelectorAll('#modalityTabs .tab').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#modalityTabs .tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      drawModality(btn.dataset.mode);
+    };
+  });
+
+  // Slide 4: Organ Config Switcher
+  const envData = {
+    heart: `<span class="hl"># config/spaceranger_heart.env</span>
+ORGAN=<span class="hl2">"heart"</span>
+SAMPLE_ID=<span class="hl2">"Visium_HD_6p5mm_Human_Heart"</span>
+SLIDE=<span class="hl3">"H1-ZX2RP3Y"</span>  AREA=<span class="hl3">"A1"</span>
+REF_DIR=<span class="hl">"./refs/refdata-gex-GRCh38-2024-A"</span>
+PROBE_SET=<span class="hl">"…Probe_Set_v2.1.0_GRCh38-2024-A.csv"</span>
+CREATE_BAM=<span class="hl3">"false"</span>
+LOCAL_CORES=16  LOCAL_MEM_GB=96`,
+    brain: `<span class="hl"># config/spaceranger_brain.env</span>
+ORGAN=<span class="hl2">"brain"</span>
+SAMPLE_ID=<span class="hl2">"Visium_HD_Human_Brain_Cancer"</span>
+SLIDE=<span class="hl3">"<YOUR_BRAIN_SLIDE>"</span>  AREA=<span class="hl3">"A1"</span>
+REF_DIR=<span class="hl">"./refs/refdata-gex-GRCh38-2024-A"</span>  <span class="hl2"># reused!</span>
+PROBE_SET=<span class="hl">"…Probe_Set_v2.1.0_GRCh38-2024-A.csv"</span>
+CREATE_BAM=<span class="hl3">"false"</span>
+LOCAL_CORES=16  LOCAL_MEM_GB=96`,
+    lung: `<span class="hl"># config/spaceranger_custom_organ.env</span>
+ORGAN=<span class="hl2">"&lt;any_organ&gt;"</span>
+SAMPLE_ID=<span class="hl2">"&lt;your_sample_id&gt;"</span>
+SLIDE=<span class="hl3">"&lt;slide_serial&gt;"</span>  AREA=<span class="hl3">"&lt;A1|D1&gt;"</span>
+REF_DIR=<span class="hl">"./refs/refdata-gex-GRCh38-2024-A"</span>  <span class="hl2"># reused!</span>
+PROBE_SET=<span class="hl">"…Probe_Set_v2.1.0_GRCh38-2024-A.csv"</span>
+CREATE_BAM=<span class="hl3">"false"</span>
+LOCAL_CORES=16  LOCAL_MEM_GB=96`
+  };
+  const envPreview = document.getElementById('envPreview');
+  envPreview.innerHTML = envData.heart;
+  document.querySelectorAll('#organTabs .tab').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#organTabs .tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      envPreview.innerHTML = envData[btn.dataset.organ];
+    };
+  });
+
+  // Slide 8: Disk Toggle
+  document.querySelectorAll('#diskTabs .tab').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#diskTabs .tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const after = btn.dataset.disk === 'after';
+      document.getElementById('barFastq').style.width = after ? '0%' : '70%';
+      document.getElementById('lblFastq').textContent = after ? '0 GB (deleted)' : '14.0 GB';
+      document.getElementById('barImg').style.width = after ? '0%' : '29%';
+      document.getElementById('lblImg').textContent = after ? '0 GB (deleted)' : '5.84 GB';
+      document.getElementById('barTemp').style.width = after ? '0%' : '18%';
+      document.getElementById('lblTemp').textContent = after ? '0 GB (deleted)' : '3.60 GB';
+      document.getElementById('barFree').style.width = after ? '92%' : '74%';
+      document.getElementById('lblFree').textContent = after ? '~128 GB' : '105 GB';
+    };
+  });
+</script>
+</body>
+</html>
